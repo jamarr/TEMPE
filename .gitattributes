@@ -1,0 +1,18 @@
+# Normalize line endings to LF in the repo, CRLF on Windows checkout
+* text=auto eol=lf
+
+# Force these to always be LF
+*.cpp text eol=lf
+*.h   text eol=lf
+*.md  text eol=lf
+*.txt text eol=lf
+*.cmake text eol=lf
+CMakeLists.txt text eol=lf
+
+# Binary files — no line ending conversion
+*.vst3  binary
+*.dll   binary
+*.exe   binary
+*.lib   binary
+*.png   binary
+*.wav   binary
