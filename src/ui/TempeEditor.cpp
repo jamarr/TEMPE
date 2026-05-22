@@ -20,7 +20,157 @@ namespace TempeColours {
 
 static constexpr int STATUS_BAR_H = 24;
 static constexpr int EDITOR_W     = 900;
-static constexpr int EDITOR_H     = 600;
+static constexpr int EDITOR_H     = 880;
+
+// ═════════════════════════════════════════════════════════════
+// AdsrCurveComponent
+// ═════════════════════════════════════════════════════════════
+
+void AdsrCurveComponent::paint(juce::Graphics& g)
+{
+    const auto b    = getLocalBounds().toFloat().reduced(1.0f);
+    const float w   = b.getWidth();
+    const float pad = 3.0f;
+
+    g.setColour(juce::Colour(0xFF0A1A30));
+    g.fillRoundedRectangle(b, 3.0f);
+
+    // 4 equal time segments: Attack | Decay | Sustain-hold | Release
+    const float segW = (w - pad * 2.0f) / 4.0f;
+    const float x0   = b.getX() + pad;
+    const float y0   = b.getBottom() - pad;       // silence
+    const float y1   = b.getY() + pad;            // peak
+
+    // Attack peak x — within segment 0, proportional to A value
+    const float xA   = x0 + segW * 0.05f + segW * 0.95f * (float)(m_a / 99.0);
+    // Decay end x — within segment 1
+    const float xD   = x0 + segW + segW * 0.05f + segW * 0.95f * (float)(m_d / 99.0);
+    // Sustain hold end — fixed at segment boundary 3
+    const float xS   = x0 + segW * 3.0f;
+    // Release end
+    const float xEnd = x0 + segW * 4.0f;
+    // Sustain amplitude y
+    const float sY   = y1 + (y0 - y1) * (1.0f - (float)(m_s / 99.0));
+
+    juce::Path curve;
+    curve.startNewSubPath(x0,   y0);
+    curve.lineTo(xA,   y1);
+    curve.lineTo(xD,   sY);
+    curve.lineTo(xS,   sY);
+    curve.lineTo(xEnd, y0);
+
+    juce::Path fill = curve;
+    fill.lineTo(x0, y0);
+    fill.closeSubPath();
+    g.setColour(lineColour.withAlpha(0.12f));
+    g.fillPath(fill);
+
+    g.setColour(lineColour);
+    g.strokePath(curve, juce::PathStrokeType(1.5f));
+
+    // Knot dots
+    for (auto pt : { std::pair<float,float>{xA, y1},
+                     std::pair<float,float>{xD, sY},
+                     std::pair<float,float>{xS, sY} })
+        g.fillEllipse(pt.first - 2.5f, pt.second - 2.5f, 5.0f, 5.0f);
+
+    // Segment labels
+    g.setColour(lineColour.withAlpha(0.35f));
+    g.setFont(juce::Font(juce::FontOptions{}.withHeight(8.0f)));
+    for (int i = 0; i < 4; ++i)
+    {
+        const char* labels[] = { "A", "D", "S", "R" };
+        g.drawText(labels[i],
+                   juce::Rectangle<float>(x0 + segW * (float)i, y0 - 9.0f, segW, 9.0f),
+                   juce::Justification::centred);
+    }
+}
+
+// ═════════════════════════════════════════════════════════════
+// VelocityZoneComponent
+// ═════════════════════════════════════════════════════════════
+
+void VelocityZoneComponent::paint(juce::Graphics& g)
+{
+    // Zone colours: teal, red, blue, amber
+    static const juce::Colour ZONE_COLS[4] = {
+        juce::Colour(0xFF00C896),
+        juce::Colour(0xFFE94560),
+        juce::Colour(0xFF4A9ADF),
+        juce::Colour(0xFFFFAA00),
+    };
+
+    const auto  b    = getLocalBounds().toFloat().reduced(1.0f);
+    const float barH = 16.0f;
+    const float barY = b.getY() + 2.0f;
+    const float barW = b.getWidth();
+    const float barX = b.getX();
+
+    // Background track
+    g.setColour(juce::Colour(0xFF0A1A30));
+    g.fillRoundedRectangle(barX, barY, barW, barH, 3.0f);
+
+    if (m_count == 0)
+    {
+        g.setColour(juce::Colour(0xFF334466));
+        g.setFont(juce::Font(juce::FontOptions{}.withHeight(10.0f)));
+        g.drawText("no velocity zones", b, juce::Justification::centred);
+        return;
+    }
+
+    // Draw each zone's segment
+    for (int i = 0; i < (int)m_count && i < 4; ++i)
+    {
+        const auto& z = m_zones[(size_t)i];
+        if (!z.isActive()) continue;
+
+        const float x = barX + barW * (z.velocityLow  / 127.0f);
+        const float w = barW * ((z.velocityHigh - z.velocityLow + 1) / 128.0f);
+
+        g.setColour(ZONE_COLS[i].withAlpha(0.75f));
+        g.fillRoundedRectangle(x, barY, w, barH, 2.0f);
+
+        // Zone number inside the bar
+        g.setColour(juce::Colour(0xFF000000).withAlpha(0.55f));
+        g.setFont(juce::Font(juce::FontOptions{}.withHeight(9.0f)));
+        g.drawText(juce::String(i + 1),
+                   juce::Rectangle<float>(x, barY, w, barH),
+                   juce::Justification::centred);
+    }
+
+    // Thin divider lines between zones
+    g.setColour(juce::Colour(0xFF0A1A30).withAlpha(0.6f));
+    for (int i = 0; i < (int)m_count - 1 && i < 3; ++i)
+    {
+        const auto& z = m_zones[(size_t)i];
+        if (!z.isActive()) continue;
+        const float divX = barX + barW * ((z.velocityHigh + 1) / 128.0f);
+        g.drawLine(divX, barY, divX, barY + barH, 1.5f);
+    }
+
+    // Sample name + range text below each zone
+    const float textY = barY + barH + 3.0f;
+    for (int i = 0; i < (int)m_count && i < 4; ++i)
+    {
+        const auto& z = m_zones[(size_t)i];
+        if (!z.isActive()) continue;
+
+        const float x = barX + barW * (z.velocityLow  / 127.0f);
+        const float w = barW * ((z.velocityHigh - z.velocityLow + 1) / 128.0f);
+
+        g.setColour(ZONE_COLS[i]);
+        g.setFont(juce::Font(juce::FontOptions{}.withHeight(10.0f)));
+        g.drawText(juce::String(z.sampleName),
+                   juce::Rectangle<float>(x, textY, w, 12.0f),
+                   juce::Justification::centred, true);
+
+        g.setColour(ZONE_COLS[i].withAlpha(0.55f));
+        g.setFont(juce::Font(juce::FontOptions{}.withHeight(9.0f)));
+        g.drawText(juce::String(z.velocityLow) + u8"–" + juce::String(z.velocityHigh),
+                   juce::Rectangle<float>(x, textY + 13.0f, w, 10.0f),
+                   juce::Justification::centred);
+    }
+}
 
 // ═════════════════════════════════════════════════════════════
 // TempeEditor
@@ -510,20 +660,108 @@ ProgramEditorPanel::ProgramEditorPanel(TempeAudioProcessor& p)
     m_kgSelector.onChange = [this]{ loadKeygroup(m_kgSelector.getSelectedItemIndex()); };
 
     addLabel(m_filterLabel, "FILTER", true);
+
+    m_filterTypeLabel.setText("Type", juce::dontSendNotification);
+    m_filterTypeLabel.setColour(juce::Label::textColourId, TempeColours::textDim);
+    addAndMakeVisible(m_filterTypeLabel);
+
+    m_filterTypeBox.addItem("Low pass",  1);
+    m_filterTypeBox.addItem("Band pass", 2);
+    m_filterTypeBox.addItem("High pass", 3);
+    m_filterTypeBox.setSelectedItemIndex(0, juce::dontSendNotification);
+    m_filterTypeBox.setColour(juce::ComboBox::backgroundColourId, TempeColours::accent);
+    m_filterTypeBox.setColour(juce::ComboBox::textColourId,       TempeColours::text);
+    m_filterTypeBox.setColour(juce::ComboBox::arrowColourId,      TempeColours::highlight);
+    m_filterTypeBox.setColour(juce::ComboBox::outlineColourId,    TempeColours::accent);
+    addAndMakeVisible(m_filterTypeBox);
+
     configureSlider(m_cutoffSlider,    m_cutoffLabel,    "Cutoff",    0, 99);
-    configureSlider(m_resonanceSlider, m_resonanceLabel, "Resonance", 0, 15);
+    configureSlider(m_resonanceSlider, m_resonanceLabel, "Resonance", 0, 99);
 
     addLabel(m_ampEnvLabel, "AMP ENV", true);
-    configureSlider(m_ampAttack,  m_cutoffLabel,    "A", 0, 99);
-    configureSlider(m_ampDecay,   m_resonanceLabel, "D", 0, 99);
-    configureSlider(m_ampSustain, m_cutoffLabel,    "S", 0, 99);
-    configureSlider(m_ampRelease, m_resonanceLabel, "R", 0, 99);
+    m_ampCurve.lineColour = TempeColours::waveform;
+    addAndMakeVisible(m_ampCurve);
+    configureSlider(m_ampAttack,  m_ampAttackLabel,  "A", 0, 99);
+    configureSlider(m_ampDecay,   m_ampDecayLabel,   "D", 0, 99);
+    configureSlider(m_ampSustain, m_ampSustainLabel, "S", 0, 99);
+    configureSlider(m_ampRelease, m_ampReleaseLabel, "R", 0, 99);
+    {
+        auto syncAmp = [this] {
+            m_ampCurve.setValues(m_ampAttack.getValue(),  m_ampDecay.getValue(),
+                                 m_ampSustain.getValue(), m_ampRelease.getValue());
+        };
+        m_ampAttack.onValueChange  = syncAmp;
+        m_ampDecay.onValueChange   = syncAmp;
+        m_ampSustain.onValueChange = syncAmp;
+        m_ampRelease.onValueChange = syncAmp;
+    }
 
     addLabel(m_fltEnvLabel, "FILTER ENV", true);
-    configureSlider(m_fltAttack,  m_cutoffLabel,    "A", 0, 99);
-    configureSlider(m_fltDecay,   m_resonanceLabel, "D", 0, 99);
-    configureSlider(m_fltSustain, m_cutoffLabel,    "S", 0, 99);
-    configureSlider(m_fltRelease, m_resonanceLabel, "R", 0, 99);
+    m_fltCurve.lineColour = TempeColours::highlight;
+    addAndMakeVisible(m_fltCurve);
+    configureSlider(m_fltAttack,  m_fltAttackLabel,  "A", 0, 99);
+    configureSlider(m_fltDecay,   m_fltDecayLabel,   "D", 0, 99);
+    configureSlider(m_fltSustain, m_fltSustainLabel, "S", 0, 99);
+    configureSlider(m_fltRelease, m_fltReleaseLabel, "R", 0, 99);
+    {
+        auto syncFlt = [this] {
+            m_fltCurve.setValues(m_fltAttack.getValue(),  m_fltDecay.getValue(),
+                                 m_fltSustain.getValue(), m_fltRelease.getValue());
+        };
+        m_fltAttack.onValueChange  = syncFlt;
+        m_fltDecay.onValueChange   = syncFlt;
+        m_fltSustain.onValueChange = syncFlt;
+        m_fltRelease.onValueChange = syncFlt;
+    }
+
+    addLabel(m_velZonesLabel, "VELOCITY ZONES", true);
+    addAndMakeVisible(m_velZones);
+
+    // LFO 1 ────────────────────────────────────────────────────
+    addLabel(m_lfoLabel, "LFO 1", true);
+
+    m_lfoWaveLabel.setText("Wave", juce::dontSendNotification);
+    m_lfoWaveLabel.setColour(juce::Label::textColourId, TempeColours::textDim);
+    addAndMakeVisible(m_lfoWaveLabel);
+
+    m_lfoWaveBox.addItem("Triangle", 1);
+    m_lfoWaveBox.addItem("Sine",     2);
+    m_lfoWaveBox.addItem("Square",   3);
+    m_lfoWaveBox.addItem("Saw up",   4);
+    m_lfoWaveBox.addItem("Saw down", 5);
+    m_lfoWaveBox.addItem("Random",   6);
+    m_lfoWaveBox.setSelectedItemIndex(0, juce::dontSendNotification);
+    m_lfoWaveBox.setColour(juce::ComboBox::backgroundColourId, TempeColours::accent);
+    m_lfoWaveBox.setColour(juce::ComboBox::textColourId,       TempeColours::text);
+    m_lfoWaveBox.setColour(juce::ComboBox::arrowColourId,      TempeColours::highlight);
+    m_lfoWaveBox.setColour(juce::ComboBox::outlineColourId,    TempeColours::accent);
+    addAndMakeVisible(m_lfoWaveBox);
+
+    configureSlider(m_lfoSpeed, m_lfoSpeedLabel, "Speed", 0, 99);
+    configureSlider(m_lfoDepth, m_lfoDepthLabel, "Depth", 0, 99);
+    configureSlider(m_lfoDelay, m_lfoDelayLabel, "Delay", 0, 99);
+
+    // Output routing ───────────────────────────────────────────
+    addLabel(m_outputLabel, "OUTPUT", true);
+
+    m_outBusLabel.setText("Bus", juce::dontSendNotification);
+    m_outBusLabel.setColour(juce::Label::textColourId, TempeColours::textDim);
+    addAndMakeVisible(m_outBusLabel);
+
+    for (auto item : { std::pair<const char*, int>{"Stereo", 1},
+                       {"Out 1", 2}, {"Out 2", 3}, {"Out 3", 4}, {"Out 4", 5},
+                       {"Out 5", 6}, {"Out 6", 7}, {"Out 7", 8}, {"Out 8", 9} })
+        m_outBusBox.addItem(item.first, item.second);
+    m_outBusBox.setSelectedItemIndex(0, juce::dontSendNotification);
+    m_outBusBox.setColour(juce::ComboBox::backgroundColourId, TempeColours::accent);
+    m_outBusBox.setColour(juce::ComboBox::textColourId,       TempeColours::text);
+    m_outBusBox.setColour(juce::ComboBox::arrowColourId,      TempeColours::highlight);
+    m_outBusBox.setColour(juce::ComboBox::outlineColourId,    TempeColours::accent);
+    addAndMakeVisible(m_outBusBox);
+
+    configureHSlider(m_outLevel, m_outLevelLabel, "Level",   0,   99);
+    configureHSlider(m_outPan,   m_outPanLabel,   "Pan",   -50,   50);
+    configureHSlider(m_outFx,    m_outFxLabel,    "FX send",  0,  99);
 }
 
 void ProgramEditorPanel::configureSlider(juce::Slider& s, juce::Label& l,
@@ -545,13 +783,32 @@ void ProgramEditorPanel::configureSlider(juce::Slider& s, juce::Label& l,
     addAndMakeVisible(l);
 }
 
+void ProgramEditorPanel::configureHSlider(juce::Slider& s, juce::Label& l,
+                                           const juce::String& name,
+                                           double min, double max)
+{
+    s.setSliderStyle(juce::Slider::LinearHorizontal);
+    s.setTextBoxStyle(juce::Slider::TextBoxRight, false, 36, 16);
+    s.setRange(min, max, 1.0);
+    s.setColour(juce::Slider::trackColourId,             TempeColours::accent);
+    s.setColour(juce::Slider::thumbColourId,             TempeColours::highlight);
+    s.setColour(juce::Slider::textBoxTextColourId,       TempeColours::text);
+    s.setColour(juce::Slider::textBoxBackgroundColourId, TempeColours::panelBg);
+    addAndMakeVisible(s);
+
+    l.setText(name, juce::dontSendNotification);
+    l.setJustificationType(juce::Justification::centredRight);
+    l.setColour(juce::Label::textColourId, TempeColours::textDim);
+    addAndMakeVisible(l);
+}
+
 void ProgramEditorPanel::paint(juce::Graphics& g)
 {
     g.fillAll(TempeColours::panelBg);
 
     if (m_program.keygroups.empty()) {
         g.setColour(TempeColours::textDim);
-        g.setFont(14.0f);
+        g.setFont(juce::Font(juce::FontOptions{}.withHeight(14.0f)));
         g.drawText("Double-click a program in the Explorer to load it here.",
                    getLocalBounds().reduced(20).withTrimmedTop(40),
                    juce::Justification::centredTop);
@@ -560,7 +817,7 @@ void ProgramEditorPanel::paint(juce::Graphics& g)
 
     // Section dividers
     g.setColour(TempeColours::accent);
-    const int divY1 = 90, divY2 = 160, divY3 = 310;
+    const int divY1 = 90, divY2 = 234, divY3 = 412;
     auto drawDivider = [&](int y) {
         g.drawLine(16.0f, (float)y, (float)getWidth() - 16.0f, (float)y, 1.0f);
     };
@@ -591,6 +848,14 @@ void ProgramEditorPanel::resized()
     // Filter section
     m_filterLabel.setBounds(area.removeFromTop(20));
     area.removeFromTop(4);
+
+    // Filter type row
+    auto typeRow = area.removeFromTop(22);
+    m_filterTypeLabel.setBounds(typeRow.removeFromLeft(38));
+    typeRow.removeFromLeft(4);
+    m_filterTypeBox.setBounds(typeRow.removeFromLeft(130));
+    area.removeFromTop(6);
+
     auto filterRow = area.removeFromTop(80);
     const int dialW = 80;
     m_cutoffSlider.setBounds(filterRow.removeFromLeft(dialW));
@@ -603,20 +868,90 @@ void ProgramEditorPanel::resized()
     // Amp envelope
     m_ampEnvLabel.setBounds(area.removeFromTop(20));
     area.removeFromTop(4);
-    auto ampRow = area.removeFromTop(80);
-    for (auto* s : { &m_ampAttack, &m_ampDecay, &m_ampSustain, &m_ampRelease }) {
-        s->setBounds(ampRow.removeFromLeft(dialW));
-        ampRow.removeFromLeft(4);
+    m_ampCurve.setBounds(area.removeFromTop(48));
+    area.removeFromTop(4);
+    {
+        auto ampRow = area.removeFromTop(80);
+        for (auto* s : { &m_ampAttack, &m_ampDecay, &m_ampSustain, &m_ampRelease }) {
+            s->setBounds(ampRow.removeFromLeft(dialW));
+            ampRow.removeFromLeft(4);
+        }
     }
-    area.removeFromTop(24);
+    area.removeFromTop(16);
 
     // Filter envelope
     m_fltEnvLabel.setBounds(area.removeFromTop(20));
     area.removeFromTop(4);
-    auto fltRow = area.removeFromTop(80);
-    for (auto* s : { &m_fltAttack, &m_fltDecay, &m_fltSustain, &m_fltRelease }) {
-        s->setBounds(fltRow.removeFromLeft(dialW));
-        fltRow.removeFromLeft(4);
+    m_fltCurve.setBounds(area.removeFromTop(48));
+    area.removeFromTop(4);
+    {
+        auto fltRow = area.removeFromTop(80);
+        for (auto* s : { &m_fltAttack, &m_fltDecay, &m_fltSustain, &m_fltRelease }) {
+            s->setBounds(fltRow.removeFromLeft(dialW));
+            fltRow.removeFromLeft(4);
+        }
+    }
+    area.removeFromTop(12);
+
+    // Velocity zones
+    m_velZonesLabel.setBounds(area.removeFromTop(16));
+    area.removeFromTop(4);
+    m_velZones.setBounds(area.removeFromTop(50));
+    area.removeFromTop(12);
+
+    // LFO 1 | Output — side by side in remaining space
+    const int colW = (area.getWidth() - 16) / 2;
+    auto lfoCol = area.removeFromLeft(colW);
+    area.removeFromLeft(16);
+    // 'area' is now the right (output) column
+
+    // LFO column ──────────────────────────────────────────────
+    m_lfoLabel.setBounds(lfoCol.removeFromTop(16));
+    lfoCol.removeFromTop(4);
+    {
+        auto waveRow = lfoCol.removeFromTop(22);
+        m_lfoWaveLabel.setBounds(waveRow.removeFromLeft(40));
+        waveRow.removeFromLeft(4);
+        m_lfoWaveBox.setBounds(waveRow.removeFromLeft(140));
+    }
+    lfoCol.removeFromTop(6);
+    {
+        auto knobRow = lfoCol.removeFromTop(80);
+        m_lfoSpeed.setBounds(knobRow.removeFromLeft(dialW)); knobRow.removeFromLeft(4);
+        m_lfoDepth.setBounds(knobRow.removeFromLeft(dialW)); knobRow.removeFromLeft(4);
+        m_lfoDelay.setBounds(knobRow.removeFromLeft(dialW));
+    }
+
+    // Output column ───────────────────────────────────────────
+    m_outputLabel.setBounds(area.removeFromTop(16));
+    area.removeFromTop(4);
+    {
+        auto busRow = area.removeFromTop(22);
+        m_outBusLabel.setBounds(busRow.removeFromLeft(50));
+        busRow.removeFromLeft(4);
+        m_outBusBox.setBounds(busRow.removeFromLeft(140));
+    }
+    area.removeFromTop(8);
+    const int lblW = 60;
+    {
+        auto row = area.removeFromTop(22);
+        m_outLevelLabel.setBounds(row.removeFromLeft(lblW));
+        row.removeFromLeft(4);
+        m_outLevel.setBounds(row);
+    }
+    area.removeFromTop(6);
+    {
+        auto row = area.removeFromTop(22);
+        m_outPanLabel.setBounds(row.removeFromLeft(lblW));
+        row.removeFromLeft(4);
+        m_outPan.setBounds(row);
+    }
+    area.removeFromTop(6);
+    {
+        auto row = area.removeFromTop(22);
+        m_outFxLabel.setBounds(row.removeFromLeft(lblW));
+        row.removeFromLeft(4);
+        m_outFx.setBounds(row);
     }
 }
 
@@ -629,6 +964,21 @@ void ProgramEditorPanel::onProgramLoaded(const AkaiProgram& program)
     populateKeygroupSelector();
     if (!program.keygroups.empty())
         loadKeygroup(0);
+
+    // LFO 1 (program-level)
+    m_lfoWaveBox.setSelectedItemIndex(static_cast<int>(program.lfo1.waveform),
+                                       juce::dontSendNotification);
+    m_lfoSpeed.setValue(program.lfo1.speed, juce::dontSendNotification);
+    m_lfoDepth.setValue(program.lfo1.depth, juce::dontSendNotification);
+    m_lfoDelay.setValue(program.lfo1.delay, juce::dontSendNotification);
+
+    // Output routing (program-level)
+    m_outBusBox.setSelectedItemIndex(static_cast<int>(program.outputBus),
+                                     juce::dontSendNotification);
+    m_outLevel.setValue(program.stereoLevel,   juce::dontSendNotification);
+    m_outPan.setValue(program.pan,             juce::dontSendNotification);
+    m_outFx.setValue(program.effectBusSend,    juce::dontSendNotification);
+
     repaint();
 }
 
@@ -651,18 +1001,26 @@ void ProgramEditorPanel::loadKeygroup(int index)
     if (index < 0 || index >= (int)m_program.keygroups.size()) return;
     const auto& kg = m_program.keygroups[index];
 
-    m_cutoffSlider.setValue(kg.filter.frequency, juce::dontSendNotification);
+    m_filterTypeBox.setSelectedItemIndex(static_cast<int>(kg.filter.type),
+                                          juce::dontSendNotification);
+    m_cutoffSlider.setValue(kg.filter.frequency,  juce::dontSendNotification);
     m_resonanceSlider.setValue(kg.filter.resonance, juce::dontSendNotification);
 
     m_ampAttack.setValue(kg.envelope1.attack,   juce::dontSendNotification);
     m_ampDecay.setValue(kg.envelope1.decay,     juce::dontSendNotification);
     m_ampSustain.setValue(kg.envelope1.sustain, juce::dontSendNotification);
     m_ampRelease.setValue(kg.envelope1.release, juce::dontSendNotification);
+    m_ampCurve.setValues(kg.envelope1.attack, kg.envelope1.decay,
+                         kg.envelope1.sustain, kg.envelope1.release);
 
     m_fltAttack.setValue(kg.envelope2.attack,   juce::dontSendNotification);
     m_fltDecay.setValue(kg.envelope2.decay,     juce::dontSendNotification);
     m_fltSustain.setValue(kg.envelope2.sustain, juce::dontSendNotification);
     m_fltRelease.setValue(kg.envelope2.release, juce::dontSendNotification);
+    m_fltCurve.setValues(kg.envelope2.attack, kg.envelope2.decay,
+                         kg.envelope2.sustain, kg.envelope2.release);
+
+    m_velZones.setZones(kg.velocityZones, kg.activeZoneCount);
 }
 
 // ═════════════════════════════════════════════════════════════

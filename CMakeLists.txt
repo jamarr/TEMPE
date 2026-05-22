@@ -76,7 +76,7 @@ juce_add_plugin(TEMPE
 
     # Four-char codes — must be unique per plugin
     PLUGIN_MANUFACTURER_CODE MsAu
-    PLUGIN_CODE             Tempe
+    PLUGIN_CODE             Tmpe
 
     FORMATS                 VST3 Standalone
 

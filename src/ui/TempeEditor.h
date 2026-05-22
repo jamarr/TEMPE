@@ -130,6 +130,54 @@ private:
 };
 
 // ─────────────────────────────────────────────────────────────
+// AdsrCurveComponent
+// Draws a live ADSR envelope shape. Call setValues() to update.
+// ─────────────────────────────────────────────────────────────
+
+class AdsrCurveComponent : public juce::Component
+{
+public:
+    AdsrCurveComponent() = default;
+    void setValues(double a, double d, double s, double r)
+    {
+        m_a = a; m_d = d; m_s = s; m_r = r;
+        repaint();
+    }
+    void paint(juce::Graphics& g) override;
+
+    juce::Colour lineColour { 0xFF00C896 };
+
+private:
+    double m_a = 5, m_d = 50, m_s = 99, m_r = 45;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AdsrCurveComponent)
+};
+
+// ─────────────────────────────────────────────────────────────
+// VelocityZoneComponent
+// Horizontal bar showing up to 4 velocity zones with sample names.
+// ─────────────────────────────────────────────────────────────
+
+class VelocityZoneComponent : public juce::Component
+{
+public:
+    VelocityZoneComponent() = default;
+    void setZones(const std::array<AkaiVelocityZone, 4>& zones, uint8_t count)
+    {
+        m_zones = zones;
+        m_count = count;
+        repaint();
+    }
+    void paint(juce::Graphics& g) override;
+
+private:
+    std::array<AkaiVelocityZone, 4> m_zones {};
+    uint8_t                          m_count = 0;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(VelocityZoneComponent)
+};
+
+// ─────────────────────────────────────────────────────────────
 // ProgramEditorPanel
 // Keygroup list, per-keygroup filter/envelope controls.
 // ─────────────────────────────────────────────────────────────
@@ -159,18 +207,44 @@ private:
 
     // Filter section
     juce::Label      m_filterLabel;
+    juce::Label      m_filterTypeLabel;
+    juce::ComboBox   m_filterTypeBox;
     juce::Slider     m_cutoffSlider;
     juce::Label      m_cutoffLabel;
     juce::Slider     m_resonanceSlider;
     juce::Label      m_resonanceLabel;
 
     // Amplitude envelope
-    juce::Label      m_ampEnvLabel;
-    juce::Slider     m_ampAttack, m_ampDecay, m_ampSustain, m_ampRelease;
+    juce::Label           m_ampEnvLabel;
+    AdsrCurveComponent    m_ampCurve;
+    juce::Slider          m_ampAttack, m_ampDecay, m_ampSustain, m_ampRelease;
+    juce::Label           m_ampAttackLabel, m_ampDecayLabel,
+                          m_ampSustainLabel, m_ampReleaseLabel;
 
     // Filter envelope
-    juce::Label      m_fltEnvLabel;
-    juce::Slider     m_fltAttack, m_fltDecay, m_fltSustain, m_fltRelease;
+    juce::Label           m_fltEnvLabel;
+    AdsrCurveComponent    m_fltCurve;
+    juce::Slider          m_fltAttack, m_fltDecay, m_fltSustain, m_fltRelease;
+    juce::Label           m_fltAttackLabel, m_fltDecayLabel,
+                          m_fltSustainLabel, m_fltReleaseLabel;
+
+    // Velocity zones
+    juce::Label           m_velZonesLabel;
+    VelocityZoneComponent m_velZones;
+
+    // LFO 1 (program-level)
+    juce::Label      m_lfoLabel;
+    juce::Label      m_lfoWaveLabel;
+    juce::ComboBox   m_lfoWaveBox;
+    juce::Slider     m_lfoSpeed, m_lfoDepth, m_lfoDelay;
+    juce::Label      m_lfoSpeedLabel, m_lfoDepthLabel, m_lfoDelayLabel;
+
+    // Output routing (program-level)
+    juce::Label      m_outputLabel;
+    juce::Label      m_outBusLabel;
+    juce::ComboBox   m_outBusBox;
+    juce::Slider     m_outLevel, m_outPan, m_outFx;
+    juce::Label      m_outLevelLabel, m_outPanLabel, m_outFxLabel;
 
     AkaiProgram      m_program;
 
@@ -178,6 +252,8 @@ private:
     void loadKeygroup(int index);
     void configureSlider(juce::Slider& s, juce::Label& l,
                          const juce::String& name, double min, double max);
+    void configureHSlider(juce::Slider& s, juce::Label& l,
+                          const juce::String& name, double min, double max);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ProgramEditorPanel)
 };
